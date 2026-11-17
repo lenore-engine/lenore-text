@@ -147,6 +147,30 @@ test "an atlas that has run out says so rather than overwriting" {
     );
 }
 
+test "a cleared atlas has all its room back and rasterises again" {
+    var fixture: Fixture = try .init();
+    defer fixture.deinit();
+    // The same room for one glyph as above, which a second glyph would not
+    // find without the clearing.
+    var atlas: text.Atlas = try .init(testing.allocator, 20, 20);
+    defer atlas.deinit(testing.allocator);
+
+    const x = try fixture.index("X");
+    const first = try atlas.glyph(testing.allocator, .{ .font = 0, .bucket = 0, .glyph = x }, fixture.face);
+    _ = atlas.takeDirty();
+
+    atlas.clear();
+    // Nothing is written by the clearing itself.
+    try testing.expectEqual(@as(?text.AtlasBox, null), atlas.takeDirty());
+
+    const y = try atlas.glyph(testing.allocator, .{ .font = 1, .bucket = 0, .glyph = try fixture.index("Y") }, fixture.face);
+    try testing.expectEqual(first, y);
+    try testing.expect(atlas.takeDirty() != null);
+    // The first glyph is no longer cached: asking for it needs room again,
+    // and the one place there was is taken.
+    try testing.expectError(error.AtlasFull, atlas.glyph(testing.allocator, .{ .font = 0, .bucket = 0, .glyph = x }, fixture.face));
+}
+
 test "a glyph larger than the atlas is refused by its size and not by packing" {
     var fixture: Fixture = try .init();
     defer fixture.deinit();

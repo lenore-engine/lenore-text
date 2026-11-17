@@ -208,6 +208,21 @@ pub const Atlas = struct {
         }
     }
 
+    // Forgets every glyph and every shelf, so the whole image is room again.
+    // This is how the room a removed face took comes back, which `forget`
+    // cannot give: the shelves keep no free list.
+    //
+    // The coverage stays in the image, unreferenced, and is overwritten as
+    // glyphs are placed again; each placement marks what it writes dirty as
+    // usual, so nothing is uploaded for the clearing itself. A placement
+    // handed out before this is stale afterwards and has to be asked for
+    // again. Both lists keep their capacity, so asking again allocates only
+    // past what the atlas held before.
+    pub fn clear(self: *Atlas) void {
+        self.entries.clearRetainingCapacity();
+        self.shelves.clearRetainingCapacity();
+    }
+
     // What has changed since the last call, and nothing after it.
     //
     // A caller uploads the box it is given. Taking it clears it, so a caller
