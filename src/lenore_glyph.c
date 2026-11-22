@@ -98,9 +98,13 @@ int lenore_render_glyph(void *face, uint32_t glyph_index, int hinting,
 
   FT_Bitmap *bitmap = &ft_face->glyph->bitmap;
   uint32_t channels = 1;
+  uint32_t bits = 8;
   if (bitmap->rows != 0) {
     switch (bitmap->pixel_mode) {
     case FT_PIXEL_MODE_GRAY:
+      break;
+    case FT_PIXEL_MODE_MONO:
+      bits = 1;
       break;
     case FT_PIXEL_MODE_LCD:
       channels = 3;
@@ -118,9 +122,42 @@ int lenore_render_glyph(void *face, uint32_t glyph_index, int hinting,
    * whole number of pixels: `ft_glyphslot_preset_bitmap' in `ftobjs.c' builds
    * it as the pixel width times three. */
   out->channels = channels;
+  out->bits = bits;
   out->width = bitmap->width / channels;
   out->rows = bitmap->rows;
   out->left = ft_face->glyph->bitmap_left;
   out->top = ft_face->glyph->bitmap_top;
+  return 0;
+}
+
+/* `freetype.h': FT_Set_Pixel_Sizes on a face with no outlines matches the
+ * request against its strikes and fails on any size none of them has
+ * (`ftobjs.c', FT_Match_Size), so such a face is given a strike by index with
+ * FT_Select_Size instead. A strike's `y_ppem' is in 26.6 fixed point
+ * (`freetype.h', FT_Bitmap_Size). */
+int lenore_set_size(void *face, uint32_t pixels, uint32_t *strike)
+{
+  FT_Face ft_face = (FT_Face)face;
+  *strike = pixels;
+  if (FT_IS_SCALABLE(ft_face) || ft_face->num_fixed_sizes <= 0)
+    return FT_Set_Pixel_Sizes(ft_face, 0, pixels);
+
+  const FT_Pos wanted = (FT_Pos)pixels * 64;
+  FT_Int best = 0;
+  FT_Pos best_distance = 0;
+  for (FT_Int index = 0; index < ft_face->num_fixed_sizes; index++) {
+    const FT_Pos size = ft_face->available_sizes[index].y_ppem;
+    const FT_Pos distance = size > wanted ? size - wanted : wanted - size;
+    const FT_Pos best_size = ft_face->available_sizes[best].y_ppem;
+    if (index == 0 || distance < best_distance ||
+        (distance == best_distance && size > best_size)) {
+      best = index;
+      best_distance = distance;
+    }
+  }
+  FT_Error error = FT_Select_Size(ft_face, best);
+  if (error != 0)
+    return error;
+  *strike = (uint32_t)((ft_face->available_sizes[best].y_ppem + 32) / 64);
   return 0;
 }

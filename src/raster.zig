@@ -22,6 +22,7 @@ const Raw = extern struct {
     width: u32,
     rows: u32,
     channels: u32,
+    bits: u32,
     left: i32,
     top: i32,
 };
@@ -74,6 +75,10 @@ pub const Coverage = struct {
     // subpixel one. Read off the result rather than off the face, because an
     // embedded bitmap comes back grayscale whatever was asked for.
     channels: u32,
+    // How deep one channel is: eight, or one for a strike whose pixels are on
+    // or off, packed eight to a byte from the most significant bit
+    // (`lenore_glyph.h`).
+    bits: u32,
     // Where the coverage sits against the pen: `left` along the baseline and
     // `top` up from it to the first row. Both are signed, and a glyph that
     // hangs below the baseline or behind the pen is ordinary rather than
@@ -88,14 +93,21 @@ pub const Coverage = struct {
         return self.rows == 0 or self.width == 0;
     }
 
-    // One row of coverage from the top down, `width * channels` bytes: a
-    // grayscale glyph's is one per pixel and a subpixel glyph's is three, in
-    // the order the stripes are. The padding each row may carry beyond that is
+    // One row of coverage from the top down, `rowBytes` bytes: a grayscale
+    // glyph's is one per pixel, a subpixel glyph's three, in the order the
+    // stripes are, and a one-bit strike's a bit per pixel. The padding each row may carry beyond that is
     // not part of the glyph and is not returned.
     pub fn row(self: Coverage, index: u32) []const u8 {
         std.debug.assert(index < self.rows);
         const start = index * self.pitch;
-        return self.bytes[start..][0 .. self.width * self.channels];
+        return self.bytes[start..][0..self.rowBytes()];
+    }
+
+    // How many bytes of a row are the glyph's: one or three to a pixel, or a
+    // bit to a pixel rounded up to whole bytes.
+    pub fn rowBytes(self: Coverage) u32 {
+        if (self.bits == 1) return (self.width + 7) / 8;
+        return self.width * self.channels;
     }
 };
 
@@ -127,6 +139,7 @@ pub fn render(font: Face, glyph_index: u32, bucket: u8) Error!Coverage {
     // into Zig. What it buys is that everything downstream may switch on the
     // count without a case for the impossible: the atlas does.
     if (raw.channels != 1 and raw.channels != 3) return error.NotCoverage;
+    if (raw.bits != 8 and !(raw.bits == 1 and raw.channels == 1)) return error.NotCoverage;
 
     // A glyph with no ink reports no rows, and its pointer is null. Bounding an
     // empty slice on a null pointer is the one case that has to be spelled out.
@@ -136,6 +149,7 @@ pub fn render(font: Face, glyph_index: u32, bucket: u8) Error!Coverage {
         .width = 0,
         .rows = 0,
         .channels = raw.channels,
+        .bits = raw.bits,
         .left = raw.left,
         .top = raw.top,
     };
@@ -151,6 +165,7 @@ pub fn render(font: Face, glyph_index: u32, bucket: u8) Error!Coverage {
         .width = raw.width,
         .rows = raw.rows,
         .channels = raw.channels,
+        .bits = raw.bits,
         .left = raw.left,
         .top = raw.top,
     };

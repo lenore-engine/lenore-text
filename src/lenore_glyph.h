@@ -32,7 +32,7 @@ extern "C" {
  * integral coverage of the pixel unchanged. */
 #define LENORE_ANTIALIAS_SUBPIXEL (1)
 
-/* Eight-bit coverage for one glyph, borrowed from the face that rendered it.
+/* Coverage for one glyph, borrowed from the face that rendered it.
  *
  * `pixels` points into the face's own glyph slot and is valid until the next
  * glyph is loaded on that face. FreeType owns the slot and reuses it, so this
@@ -49,6 +49,12 @@ extern "C" {
  * divided out here, so a caller sees the same units whichever mode it asked
  * for.
  *
+ * `bits` is how deep one channel is: eight for anything rasterised from an
+ * outline, one for a strike drawn a pixel on or off, as a bitmap face's
+ * usually is. A one-bit row holds its pixels from the most significant bit of
+ * its first byte, eight to a byte (`ftimage.h', FT_PIXEL_MODE_MONO), so it is
+ * `(width + 7) / 8` bytes of its pitch, and `channels` is one.
+ *
  * `left` and `top` are the bearing: where the glyph sits relative to the pen,
  * with `top` measured up from the baseline to the first row.
  *
@@ -61,6 +67,7 @@ typedef struct {
   uint32_t width;
   uint32_t rows;
   uint32_t channels;
+  uint32_t bits;
   int32_t left;
   int32_t top;
 } lenore_glyph_coverage;
@@ -96,8 +103,8 @@ typedef struct {
  * own. Neither is an error in the font: they are shapes this module does not
  * produce coverage for.
  */
-/* Rendered into something other than eight-bit coverage: a colour or embedded
- * bitmap format, which is a different feature. */
+/* Rendered into something other than coverage: a colour bitmap, or a gray
+ * strike of two or four bits, which is a different feature. */
 #define LENORE_GLYPH_NOT_COVERAGE (-1)
 /* Stored bottom row first. The anti-aliased renderer does not produce these;
  * an embedded strike can. */
@@ -105,6 +112,16 @@ typedef struct {
 
 int lenore_render_glyph(void *face, uint32_t glyph_index, int hinting,
     int antialias, int x_shift, lenore_glyph_coverage *out);
+
+/* Sets the size glyphs of `face` are loaded at, `pixels` tall.
+ *
+ * A scalable face takes the size as asked. A face with only fixed strikes
+ * takes the strike nearest to it, the larger of two equally near, since it
+ * has no other size to give; `*strike` is then that strike's height in
+ * pixels, and otherwise `pixels`.
+ *
+ * Returns zero on success and a FreeType error code otherwise. */
+int lenore_set_size(void *face, uint32_t pixels, uint32_t *strike);
 
 #ifdef __cplusplus
 }

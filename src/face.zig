@@ -31,7 +31,8 @@ extern fn FT_New_Memory_Face(
     face: *?*FtFace,
 ) c_int;
 extern fn FT_Done_Face(face: *FtFace) c_int;
-extern fn FT_Set_Pixel_Sizes(face: *FtFace, width: c_uint, height: c_uint) c_int;
+// `lenore_glyph.h`: the size as asked, or a bitmap face's nearest strike.
+extern fn lenore_set_size(face: *FtFace, pixels: u32, strike: *u32) c_int;
 
 extern fn hb_ft_font_create_referenced(face: *FtFace) ?*HbFont;
 extern fn hb_font_get_empty() *HbFont;
@@ -278,6 +279,9 @@ pub const Face = struct {
     hinting: Hinting,
     subpixel: SubpixelBuckets,
     antialias: Antialias,
+    // The size it was opened at, in pixels: the one asked for, or for a face
+    // with only fixed strikes the strike nearest to it.
+    pixel_size: u32,
 
     // How far right the outline is moved for `bucket`, in the sixty-fourths of
     // a pixel FreeType scales an outline onto.
@@ -339,9 +343,11 @@ pub const Face = struct {
         const face = ft orelse return error.FontUnreadable;
         errdefer _ = FT_Done_Face(face);
 
-        // A width of zero takes the height for both, which is what a square
-        // pixel grid wants and what every consumer here asks for.
-        if (FT_Set_Pixel_Sizes(face, 0, options.pixel_size) != 0) return error.SizeUnavailable;
+        // A face with only fixed strikes has no other size than one of them,
+        // so it takes the nearest rather than refusing every size it was not
+        // drawn at; the strike is reported in `pixel_size`.
+        var strike: u32 = options.pixel_size;
+        if (lenore_set_size(face, options.pixel_size, &strike) != 0) return error.SizeUnavailable;
 
         // The referencing form, so the shaper holds the face alive on its own
         // account. The two are then destroyed in either order, and the hazard
@@ -364,6 +370,7 @@ pub const Face = struct {
             .hinting = options.hinting,
             .subpixel = options.subpixel,
             .antialias = options.antialias,
+            .pixel_size = strike,
         };
     }
 

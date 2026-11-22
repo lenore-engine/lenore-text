@@ -245,7 +245,17 @@ pub const Atlas = struct {
     // The two cases are separate loops rather than one loop over a channel
     // count. Each is a fixed stride the compiler can widen, which the general
     // form would not be, and this runs once per glyph per bucket at load.
-    fn expand(destination: []u8, source: []const u8, source_channels: u32) void {
+    fn expand(destination: []u8, source: []const u8, source_channels: u32, source_bits: u32) void {
+        // A one-bit strike: a pixel is fully covered or not at all, read from
+        // the most significant bit of each byte first.
+        if (source_bits == 1) {
+            const pixels = destination.len / channels;
+            for (0..pixels) |index| {
+                const on = (source[index / 8] >> @intCast(7 - index % 8)) & 1;
+                @memset(destination[index * channels ..][0..channels], if (on != 0) 0xFF else 0);
+            }
+            return;
+        }
         switch (source_channels) {
             1 => for (source, 0..) |value, index| {
                 destination[index * channels + 0] = value;
@@ -283,7 +293,7 @@ pub const Atlas = struct {
         var row: u32 = 0;
         while (row < coverage.rows) : (row += 1) {
             const start = ((box.y + row) * self.width + box.x) * channels;
-            expand(self.pixels[start..][0 .. coverage.width * channels], coverage.row(row), coverage.channels);
+            expand(self.pixels[start..][0 .. coverage.width * channels], coverage.row(row), coverage.channels, coverage.bits);
         }
         self.dirty = if (self.dirty) |current| current.cover(box) else box;
 
