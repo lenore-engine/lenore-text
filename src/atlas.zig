@@ -33,23 +33,7 @@ pub const Key = struct {
 };
 
 // A rectangle of texels.
-pub const Box = struct {
-    x: u32,
-    y: u32,
-    width: u32,
-    height: u32,
-
-    fn cover(self: Box, other: Box) Box {
-        const x = @min(self.x, other.x);
-        const y = @min(self.y, other.y);
-        return .{
-            .x = x,
-            .y = y,
-            .width = @max(self.x + self.width, other.x + other.width) - x,
-            .height = @max(self.y + self.height, other.y + other.height) - y,
-        };
-    }
-};
+pub const Box = res.Box;
 
 // What is wrong with a size, answered once and before there is an atlas to put
 // a glyph into. Separate from the errors a glyph can raise for that reason.
@@ -69,20 +53,6 @@ pub const Error = error{
     // A glyph larger than the atlas is, which no packing arrangement helps.
     GlyphTooLarge,
 } || raster.Error || Allocator.Error;
-
-// One row of the atlas that glyphs are placed along.
-//
-// Shelves rather than a general packer: glyphs of one size are within a texel
-// or two of the same height, so a row filled left to right wastes little, and
-// the alternative costs a search where this costs a comparison. Godot packs its
-// font atlases the same way.
-const Shelf = struct {
-    // The top of the shelf, and how tall the tallest glyph on it may be.
-    y: u32,
-    height: u32,
-    // How far along the shelf is filled.
-    used: u32,
-};
 
 // A texel of space around every glyph.
 //
@@ -112,13 +82,10 @@ pub const Atlas = struct {
     width: u32,
     height: u32,
 
-    shelves: std.ArrayList(Shelf),
+    room: res.Shelves,
     entries: std.AutoHashMapUnmanaged(Key, Placement),
-
-    // What has been written since a caller last took it. Null is an atlas
-    // nothing has changed, which is the steady state once every glyph an
-    // application draws has been seen once.
-    dirty: ?Box,
+    // What has been written since a caller last took it.
+    dirty: res.DirtyBox,
 
     // **The one bound this file has, and what it buys.** Every extent, index
     // and sum below is a `u32`, and an atlas whose bytes number more than one
@@ -147,15 +114,15 @@ pub const Atlas = struct {
             .pixels = pixels,
             .width = width,
             .height = height,
-            .shelves = .empty,
+            .room = .init(width, height, padding),
             .entries = .empty,
-            .dirty = null,
+            .dirty = .{},
         };
     }
 
     pub fn deinit(self: *Atlas, allocator: Allocator) void {
         allocator.free(self.pixels);
-        self.shelves.deinit(allocator);
+        self.room.deinit(allocator);
         self.entries.deinit(allocator);
         self.* = undefined;
     }
@@ -220,18 +187,13 @@ pub const Atlas = struct {
     // past what the atlas held before.
     pub fn clear(self: *Atlas) void {
         self.entries.clearRetainingCapacity();
-        self.shelves.clearRetainingCapacity();
+        self.room.clear();
     }
 
-    // What has changed since the last call, and nothing after it.
-    //
-    // A caller uploads the box it is given. Taking it clears it, so a caller
-    // that takes and then fails to upload has lost the record of what to
-    // upload; that is the same bargain every dirty-region interface makes, and
-    // the alternative is a second call to say the upload happened.
+    // What has changed since the last call, and nothing after it
+    // (`res.DirtyBox`).
     pub fn takeDirty(self: *Atlas) ?Box {
-        defer self.dirty = null;
-        return self.dirty;
+        return self.dirty.take();
     }
 
     // One row of a rasterised glyph into one row of the atlas.
@@ -295,7 +257,7 @@ pub const Atlas = struct {
             const start = ((box.y + row) * self.width + box.x) * channels;
             expand(self.pixels[start..][0 .. coverage.width * channels], coverage.row(row), coverage.channels, coverage.bits);
         }
-        self.dirty = if (self.dirty) |current| current.cover(box) else box;
+        self.dirty.mark(box);
 
         const width: f32 = @floatFromInt(self.width);
         const height: f32 = @floatFromInt(self.height);
@@ -311,39 +273,12 @@ pub const Atlas = struct {
         };
     }
 
-    // Finds room for a glyph and marks it taken.
-    //
-    // The shelf whose height is closest to what is wanted, so a short glyph
-    // does not take a row built for a tall one. A new shelf opens below the
-    // last when none fits, which is why the shelves are in the order they were
-    // opened and their tops never move.
+    // Finds room for a glyph and marks it taken (`res.Shelves`).
     fn reserve(self: *Atlas, allocator: Allocator, width: u32, height: u32) Error!Box {
-        if (width + padding > self.width or height + padding > self.height)
-            return error.GlyphTooLarge;
-
-        var best: ?*Shelf = null;
-        for (self.shelves.items) |*shelf| {
-            if (shelf.height < height) continue;
-            if (shelf.used + width + padding > self.width) continue;
-            if (best) |current| {
-                if (shelf.height >= current.height) continue;
-            }
-            best = shelf;
-        }
-
-        if (best) |shelf| {
-            const box: Box = .{ .x = shelf.used, .y = shelf.y, .width = width, .height = height };
-            shelf.used += width + padding;
-            return box;
-        }
-
-        const top = if (self.shelves.items.len == 0) 0 else blk: {
-            const last = self.shelves.items[self.shelves.items.len - 1];
-            break :blk last.y + last.height + padding;
+        return self.room.reserve(allocator, width, height) catch |err| switch (err) {
+            error.Full => error.AtlasFull,
+            error.TooLarge => error.GlyphTooLarge,
+            error.OutOfMemory => error.OutOfMemory,
         };
-        if (top + height > self.height) return error.AtlasFull;
-
-        try self.shelves.append(allocator, .{ .y = top, .height = height, .used = width + padding });
-        return .{ .x = 0, .y = top, .width = width, .height = height };
     }
 };
