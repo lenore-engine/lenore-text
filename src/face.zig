@@ -304,8 +304,8 @@ pub const Face = struct {
     // against it for the life of a program.
     //
     // The size is fixed here and cannot be changed afterwards. HarfBuzz reads
-    // the face's size when the font is created and caches the scale from it —
-    // `hb-ft.h` says to set the size first — so a face that could be resized
+    // the face's size when the font is created and caches the scale from it
+    // (`hb-ft.h` says to set the size first), so a face that could be resized
     // would need every shaper over it told, and a missed call is a run of text
     // measured at the wrong size with nothing to report. A second size is a
     // second face over the same bytes.
