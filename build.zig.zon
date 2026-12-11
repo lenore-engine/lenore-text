@@ -14,8 +14,12 @@
         // Pinned to the versions this host has installed, so a build that
         // behaves differently from the distribution's can be compared against
         // it rather than guessed at.
+        // FreeType's release files on SourceForge rather than Savannah:
+        // Zig 0.17.1 fails the TLS handshake with download.savannah.gnu.org
+        // (TlsInitializationFailed). The tarball is the same file, and the hash
+        // with it.
         .freetype = .{
-            .url = "https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz",
+            .url = "https://downloads.sourceforge.net/project/freetype/freetype2/2.14.3/freetype-2.14.3.tar.xz",
             .hash = "N-V-__8AAJo-LAHFNfa0p0oMQqmwlBEAZMOeo03azXgrKLTT",
         },
         .harfbuzz = .{
